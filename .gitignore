@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+*.user
+*.TMP
+*~*
+appsettings.Development.local.json
+appsettings.Production.json
+.env
+.env.*
+Data/secrets/
+*.tar.gz

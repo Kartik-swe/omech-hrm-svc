@@ -1,0 +1,179 @@
+-- 01_USER_MANAGEMENT_TABLES.sql
+-- Omech HRM: user management (v2, 2026-12-15). Follows sql-server-table-design (new-project style).
+-- Keys are NUMERIC(18,0), filled with MAX + 1 in the save SP (no IDENTITY). No FK constraints: save SPs check parent rows.
+USE [DV_OMECH_HRM];
+GO
+
+------------->  Kind of login account: 1 = Employee (linked to a worker), 2 = System (admin/service account). Changed only by script.
+CREATE TABLE DBO.T_USER_TYPE (
+    UT_SRNO              NUMERIC(18,0)  NOT NULL,
+    USER_TYPE_NAME       NVARCHAR(100)  NOT NULL,
+    IS_ACTIVE            CHAR(1)        NOT NULL CONSTRAINT DF_T_USER_TYPE_IS_ACTIVE DEFAULT ('Y'),
+    C_DATE               DATETIME       NOT NULL CONSTRAINT DF_T_USER_TYPE_C_DATE DEFAULT (DBO.GET_DT_TZ()),
+    C_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_T_USER_TYPE_C_BY DEFAULT (0),
+    M_DATE               DATETIME       NULL    ,
+    M_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_T_USER_TYPE_M_BY DEFAULT (0),
+    D_FLAG               CHAR(1)        NOT NULL CONSTRAINT DF_T_USER_TYPE_D_FLAG DEFAULT ('N'),
+    D_DATE               DATETIME       NULL    ,
+    D_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_T_USER_TYPE_D_BY DEFAULT (0),
+    CONSTRAINT PK_T_USER_TYPE PRIMARY KEY (UT_SRNO),
+    CONSTRAINT UQ_T_USER_TYPE_USER_TYPE_NAME UNIQUE (USER_TYPE_NAME)
+);
+GO
+
+------------->  Roles under each user type: 1 = Admin, 2 = HR, 3 = Supervisor, 4 = Worker. Changed only by script.
+CREATE TABLE DBO.T_USER_ROLE (
+    ROLE_SRNO            NUMERIC(18,0)  NOT NULL,
+    UT_SRNO              NUMERIC(18,0)  NOT NULL CONSTRAINT DF_T_USER_ROLE_UT_SRNO DEFAULT (0),
+    ROLE_NAME            NVARCHAR(100)  NOT NULL,
+    IS_ACTIVE            CHAR(1)        NOT NULL CONSTRAINT DF_T_USER_ROLE_IS_ACTIVE DEFAULT ('Y'),
+    C_DATE               DATETIME       NOT NULL CONSTRAINT DF_T_USER_ROLE_C_DATE DEFAULT (DBO.GET_DT_TZ()),
+    C_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_T_USER_ROLE_C_BY DEFAULT (0),
+    M_DATE               DATETIME       NULL    ,
+    M_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_T_USER_ROLE_M_BY DEFAULT (0),
+    D_FLAG               CHAR(1)        NOT NULL CONSTRAINT DF_T_USER_ROLE_D_FLAG DEFAULT ('N'),
+    D_DATE               DATETIME       NULL    ,
+    D_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_T_USER_ROLE_D_BY DEFAULT (0),
+    CONSTRAINT PK_T_USER_ROLE PRIMARY KEY (ROLE_SRNO),
+    CONSTRAINT UQ_T_USER_ROLE_ROLE_NAME UNIQUE (ROLE_NAME)
+);
+GO
+CREATE INDEX IX_T_USER_ROLE_UT_SRNO ON DBO.T_USER_ROLE (UT_SRNO);
+GO
+
+------------->  Login accounts: user name, password hash, type, role and the linked employee.
+CREATE TABLE DBO.M_USER (
+    USER_SRNO            NUMERIC(18,0)  NOT NULL,
+    USER_NAME            NVARCHAR(50)   NOT NULL,
+    PASSWORD_HASH        NVARCHAR(255)  NOT NULL,
+    DISPLAY_NAME         NVARCHAR(150)  NOT NULL,
+    EMAIL                NVARCHAR(150)  NULL    ,
+    MOBILE_NO            NVARCHAR(20)   NULL    ,
+    UT_SRNO              NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_USER_UT_SRNO DEFAULT (0),
+    ROLE_SRNO            NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_USER_ROLE_SRNO DEFAULT (0),
+    EMPLOYEE_SRNO        NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_USER_EMPLOYEE_SRNO DEFAULT (0),
+    LAST_LOGIN_DATE      DATETIME       NULL    ,
+    IS_ACTIVE            CHAR(1)        NOT NULL CONSTRAINT DF_M_USER_IS_ACTIVE DEFAULT ('Y'),
+    C_DATE               DATETIME       NOT NULL CONSTRAINT DF_M_USER_C_DATE DEFAULT (DBO.GET_DT_TZ()),
+    C_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_USER_C_BY DEFAULT (0),
+    M_DATE               DATETIME       NULL    ,
+    M_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_USER_M_BY DEFAULT (0),
+    D_FLAG               CHAR(1)        NOT NULL CONSTRAINT DF_M_USER_D_FLAG DEFAULT ('N'),
+    D_DATE               DATETIME       NULL    ,
+    D_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_USER_D_BY DEFAULT (0),
+    CONSTRAINT PK_M_USER PRIMARY KEY (USER_SRNO),
+    CONSTRAINT UQ_M_USER_USER_NAME UNIQUE (USER_NAME)
+);
+GO
+CREATE INDEX IX_M_USER_UT_SRNO ON DBO.M_USER (UT_SRNO);
+GO
+CREATE INDEX IX_M_USER_ROLE_SRNO ON DBO.M_USER (ROLE_SRNO);
+GO
+CREATE INDEX IX_M_USER_EMPLOYEE_SRNO ON DBO.M_USER (EMPLOYEE_SRNO);
+GO
+
+------------->  App modules that group the forms (Workers, Attendance, Payroll ...).
+CREATE TABLE DBO.M_MODULE (
+    MODULE_SRNO          NUMERIC(18,0)  NOT NULL,
+    MODULE_NAME          NVARCHAR(100)  NOT NULL,
+    DISPLAY_ORDER        NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_MODULE_DISPLAY_ORDER DEFAULT (0),
+    IS_ACTIVE            CHAR(1)        NOT NULL CONSTRAINT DF_M_MODULE_IS_ACTIVE DEFAULT ('Y'),
+    C_DATE               DATETIME       NOT NULL CONSTRAINT DF_M_MODULE_C_DATE DEFAULT (DBO.GET_DT_TZ()),
+    C_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_MODULE_C_BY DEFAULT (0),
+    M_DATE               DATETIME       NULL    ,
+    M_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_MODULE_M_BY DEFAULT (0),
+    D_FLAG               CHAR(1)        NOT NULL CONSTRAINT DF_M_MODULE_D_FLAG DEFAULT ('N'),
+    D_DATE               DATETIME       NULL    ,
+    D_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_MODULE_D_BY DEFAULT (0),
+    CONSTRAINT PK_M_MODULE PRIMARY KEY (MODULE_SRNO),
+    CONSTRAINT UQ_M_MODULE_MODULE_NAME UNIQUE (MODULE_NAME)
+);
+GO
+
+------------->  Every form or page in the app menu (Workers, Attendance, Payroll ...).
+CREATE TABLE DBO.M_FORM_MASTER (
+    FORM_SRNO            NUMERIC(18,0)  NOT NULL,
+    FORM_NAME            NVARCHAR(100)  NOT NULL,
+    MODULE_SRNO          NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_FORM_MASTER_MODULE_SRNO DEFAULT (0),
+    FORM_URL             NVARCHAR(200)  NULL    ,
+    DISPLAY_ORDER        NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_FORM_MASTER_DISPLAY_ORDER DEFAULT (0),
+    IS_ACTIVE            CHAR(1)        NOT NULL CONSTRAINT DF_M_FORM_MASTER_IS_ACTIVE DEFAULT ('Y'),
+    C_DATE               DATETIME       NOT NULL CONSTRAINT DF_M_FORM_MASTER_C_DATE DEFAULT (DBO.GET_DT_TZ()),
+    C_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_FORM_MASTER_C_BY DEFAULT (0),
+    M_DATE               DATETIME       NULL    ,
+    M_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_FORM_MASTER_M_BY DEFAULT (0),
+    D_FLAG               CHAR(1)        NOT NULL CONSTRAINT DF_M_FORM_MASTER_D_FLAG DEFAULT ('N'),
+    D_DATE               DATETIME       NULL    ,
+    D_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_FORM_MASTER_D_BY DEFAULT (0),
+    CONSTRAINT PK_M_FORM_MASTER PRIMARY KEY (FORM_SRNO),
+    CONSTRAINT UQ_M_FORM_MASTER_FORM_NAME UNIQUE (FORM_NAME)
+);
+GO
+CREATE INDEX IX_M_FORM_MASTER_MODULE_SRNO ON DBO.M_FORM_MASTER (MODULE_SRNO);
+GO
+
+------------->  Role permissions: which forms each role can open, with view / add / edit / delete rights.
+CREATE TABLE DBO.M_FORM_ROLE_MAP (
+    FORM_ROLE_MAP_SRNO   NUMERIC(18,0)  NOT NULL,
+    ROLE_SRNO            NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_FORM_ROLE_MAP_ROLE_SRNO DEFAULT (0),
+    FORM_SRNO            NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_FORM_ROLE_MAP_FORM_SRNO DEFAULT (0),
+    CAN_VIEW             NVARCHAR(3)    NOT NULL CONSTRAINT DF_M_FORM_ROLE_MAP_CAN_VIEW DEFAULT ('No'),
+    CAN_ADD              NVARCHAR(3)    NOT NULL CONSTRAINT DF_M_FORM_ROLE_MAP_CAN_ADD DEFAULT ('No'),
+    CAN_EDIT             NVARCHAR(3)    NOT NULL CONSTRAINT DF_M_FORM_ROLE_MAP_CAN_EDIT DEFAULT ('No'),
+    CAN_DELETE           NVARCHAR(3)    NOT NULL CONSTRAINT DF_M_FORM_ROLE_MAP_CAN_DELETE DEFAULT ('No'),
+    C_DATE               DATETIME       NOT NULL CONSTRAINT DF_M_FORM_ROLE_MAP_C_DATE DEFAULT (DBO.GET_DT_TZ()),
+    C_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_FORM_ROLE_MAP_C_BY DEFAULT (0),
+    M_DATE               DATETIME       NULL    ,
+    M_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_FORM_ROLE_MAP_M_BY DEFAULT (0),
+    D_FLAG               CHAR(1)        NOT NULL CONSTRAINT DF_M_FORM_ROLE_MAP_D_FLAG DEFAULT ('N'),
+    D_DATE               DATETIME       NULL    ,
+    D_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_FORM_ROLE_MAP_D_BY DEFAULT (0),
+    CONSTRAINT PK_M_FORM_ROLE_MAP PRIMARY KEY (FORM_ROLE_MAP_SRNO),
+    CONSTRAINT UQ_M_FORM_ROLE_MAP_ROLE_SRNO_FORM_SRNO UNIQUE (ROLE_SRNO, FORM_SRNO)
+);
+GO
+
+------------->  Log of every login attempt, success or failure, with IP and device.
+CREATE TABLE DBO.LG_LOGIN (
+    LOGIN_SRNO           NUMERIC(18,0)  NOT NULL,
+    USER_SRNO            NUMERIC(18,0)  NOT NULL CONSTRAINT DF_LG_LOGIN_USER_SRNO DEFAULT (0),
+    USER_NAME            NVARCHAR(50)   NOT NULL,
+    LOGIN_DATE           DATETIME       NOT NULL CONSTRAINT DF_LG_LOGIN_LOGIN_DATE DEFAULT (DBO.GET_DT_TZ()),
+    LOGIN_STATUS         NVARCHAR(20)   NOT NULL,
+    FAIL_REASON          NVARCHAR(200)  NULL    ,
+    IP_ADDRESS           NVARCHAR(45)   NULL    ,
+    DEVICE_INFO          NVARCHAR(300)  NULL    ,
+    LOGOUT_DATE          DATETIME       NULL    ,
+    C_DATE               DATETIME       NOT NULL CONSTRAINT DF_LG_LOGIN_C_DATE DEFAULT (DBO.GET_DT_TZ()),
+    C_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_LG_LOGIN_C_BY DEFAULT (0),
+    M_DATE               DATETIME       NULL    ,
+    M_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_LG_LOGIN_M_BY DEFAULT (0),
+    D_FLAG               CHAR(1)        NOT NULL CONSTRAINT DF_LG_LOGIN_D_FLAG DEFAULT ('N'),
+    D_DATE               DATETIME       NULL    ,
+    D_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_LG_LOGIN_D_BY DEFAULT (0),
+    CONSTRAINT PK_LG_LOGIN PRIMARY KEY (LOGIN_SRNO)
+);
+GO
+CREATE INDEX IX_LG_LOGIN_USER_SRNO_LOGIN_DATE ON DBO.LG_LOGIN (USER_SRNO, LOGIN_DATE);
+GO
+
+------------->  Seed data (keys set explicitly; the app's save SPs use MAX + 1)
+------------->  Fixed SRNOs: code and SPs use these numbers directly, never change them
+INSERT INTO DBO.T_USER_TYPE (UT_SRNO, USER_TYPE_NAME) VALUES
+ (1, N'Employee'),
+ (2, N'System');
+INSERT INTO DBO.T_USER_ROLE (ROLE_SRNO, UT_SRNO, ROLE_NAME) VALUES
+ (1, 2, N'Admin'), (2, 1, N'HR'), (3, 1, N'Supervisor'), (4, 1, N'Worker');
+INSERT INTO DBO.M_MODULE (MODULE_SRNO, MODULE_NAME, DISPLAY_ORDER) VALUES
+ (1, N'Dashboard', 1), (2, N'Attendance', 2), (3, N'Leave', 3), (4, N'Workers', 4), (5, N'Roster', 5),
+ (6, N'Payroll', 6), (7, N'Analytics', 7), (8, N'Reports', 8), (9, N'Settings', 9);
+INSERT INTO DBO.M_FORM_MASTER (FORM_SRNO, FORM_NAME, MODULE_SRNO, FORM_URL, DISPLAY_ORDER) VALUES
+ (1, N'Dashboard', 1, N'/', 1), (2, N'Attendance', 2, N'/attendance', 2),
+ (3, N'Leave', 3, N'/leave', 3), (4, N'Workers', 4, N'/workers', 4),
+ (5, N'Shift roster', 5, N'/roster', 5), (6, N'Payroll', 6, N'/payroll', 6),
+ (7, N'Analytics', 7, N'/analytics', 7), (8, N'Reports', 8, N'/reports', 8),
+ (9, N'Settings', 9, N'/settings', 9);
+------------->  ADMIN gets every right on every form; other roles are set from the app
+INSERT INTO DBO.M_FORM_ROLE_MAP (FORM_ROLE_MAP_SRNO, ROLE_SRNO, FORM_SRNO, CAN_VIEW, CAN_ADD, CAN_EDIT, CAN_DELETE)
+SELECT F.FORM_SRNO, 1, F.FORM_SRNO, N'Yes', N'Yes', N'Yes', N'Yes' FROM DBO.M_FORM_MASTER F;
+GO

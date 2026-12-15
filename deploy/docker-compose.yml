@@ -1,0 +1,30 @@
+# Omech HRM on the shared MediLink droplet.
+# Run on the server: cd /opt/omechhrm/app/deploy && docker compose --env-file /opt/omechhrm/.env up -d --no-build
+# No ports are published: Caddy (MediLink) reaches it on the medilink_default network as omechhrm-svc-1:8080.
+name: omechhrm
+services:
+  svc:
+    image: omechhrm-svc:latest
+    build: ../OmechHrm.Svc
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DBWeb: ${DB_CONNECTION}
+      Jwt__Key: ${JWT_SECRET}
+      AppSettings__SecKey: ${SEC_KEY}
+      AppSettings__EnableSwagger: ${ENABLE_SWAGGER:-N}
+      AppSettings__AllowedOrigins__0: ${ALLOWED_ORIGIN:-http://localhost:5173}
+      AdminSetup__InitialPassword: ${ADMIN_INITIAL_PASSWORD:-}
+      # Small-server memory settings: workstation GC, heap capped at 192 MB (under the 256 MB container cap)
+      DOTNET_gcServer: "0"
+      DOTNET_GCHeapHardLimit: "0xC000000"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    networks: [medilink]
+networks:
+  medilink:
+    external: true
+    name: medilink_default
