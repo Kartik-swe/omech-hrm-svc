@@ -1,0 +1,61 @@
+name: Deploy
+# Runs after CI passes on main (or by hand). Builds the image here, sends it to the droplet, restarts only omechhrm.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: deploy-omechhrm
+
+jobs:
+  deploy:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      APP_DIR: /opt/omechhrm/app
+      ENV_FILE: /opt/omechhrm/.env
+      HEALTH_URL: https://omechhrm.142.93.213.61.sslip.io/api/health
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: |
+          docker build -t omechhrm-svc:latest OmechHrm.Svc
+          docker save omechhrm-svc:latest | gzip > omechhrm-svc.tar.gz
+
+      - name: SSH key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.DROPLET_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.DROPLET_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Copy image, compose file and DB scripts
+        run: |
+          SSH="ssh -i ~/.ssh/deploy_key ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}"
+          $SSH "mkdir -p $APP_DIR/deploy $APP_DIR/db"
+          scp -i ~/.ssh/deploy_key omechhrm-svc.tar.gz ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}:$APP_DIR/
+          scp -i ~/.ssh/deploy_key -r deploy/* ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}:$APP_DIR/deploy/
+          scp -i ~/.ssh/deploy_key -r db/* ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}:$APP_DIR/db/
+
+      - name: Load image and restart omechhrm only
+        run: |
+          ssh -i ~/.ssh/deploy_key ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }} "
+            set -e
+            gunzip -c $APP_DIR/omechhrm-svc.tar.gz | docker load
+            rm -f $APP_DIR/omechhrm-svc.tar.gz
+            cd $APP_DIR/deploy
+            docker compose --env-file $ENV_FILE up -d --no-build
+            docker image prune -f
+          "
+
+      - name: Health check
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS "$HEALTH_URL"; then echo; echo "Healthy"; exit 0; fi
+            sleep 6
+          done
+          echo "Health check failed: $HEALTH_URL"
+          exit 1
