@@ -27,6 +27,21 @@ public static class EditLogComparison
         return BuildLog("Worker", oldRow, newRow, fields, "Code", newRow?["EMPLOYEE_CODE"]?.ToString());
     }
 
+    /// <summary>Users page. A password change is noted as "Password changed", never with its value.</summary>
+    public static string Users_Comp(IDictionary<string, object?>? oldRow, IDictionary<string, object?>? newRow, bool passwordChanged)
+    {
+        var fields = new (string Column, string Label)[]
+        {
+            ("USER_NAME", "User name"), ("DISPLAY_NAME", "Display name"), ("EMAIL", "Email"), ("MOBILE_NO", "Mobile"),
+            ("ROLE_NAME", "Role"), ("EMPLOYEE_CODE", "Worker"), ("IS_ACTIVE", "Active")
+        };
+        string text = BuildLog("User", oldRow, newRow, fields, "User name", newRow?["USER_NAME"]?.ToString());
+        if (!passwordChanged) return text;
+        return text == ""
+            ? $"User changed as : Password changed. against User name: {newRow?["USER_NAME"]}"
+            : text.Replace(". against ", ". Password changed. against ");
+    }
+
     /// <summary>Shared builder: one "&lt;Label&gt; changed from &lt;old&gt; to &lt;new&gt;" line per changed field.</summary>
     public static string BuildLog(string recordName, IDictionary<string, object?>? oldRow, IDictionary<string, object?>? newRow,
         IEnumerable<(string Column, string Label)> fields, string refName, string? refValue)

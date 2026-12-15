@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OmechHrm.Svc.Models.Response_Model;
+using OmechHrm.Svc.Repositories.Settings;
 using OmechHrm.Svc.Repositories.Workers;
+using static OmechHrm.Svc.Models.Settings.SettingsComModel;
 using static OmechHrm.Svc.Models.Workers.WorkersComModel;
 
 namespace OmechHrm.Svc.Controllers;
@@ -18,10 +20,12 @@ namespace OmechHrm.Svc.Controllers;
 public class HrmController : ControllerBase
 {
     private readonly IWorkersRepositories _workersRepositories;
+    private readonly ISettingsRepositories _settingsRepositories;
 
-    public HrmController(IWorkersRepositories workersRepositories)
+    public HrmController(IWorkersRepositories workersRepositories, ISettingsRepositories settingsRepositories)
     {
         _workersRepositories = workersRepositories;
+        _settingsRepositories = settingsRepositories;
     }
 
     #region Workers > Add / edit worker (FID 4)
@@ -105,6 +109,90 @@ public class HrmController : ControllerBase
     public async Task<ActionResult<MsgResponse>> Iu_M_Employee([FromBody] IuMEmployeeModel model)
     {
         var result = await _workersRepositories.Iu_M_Employee(model);
+        return Ok(result);
+    }
+
+    #endregion
+
+    #region Settings > Users (FID 9)
+
+    /// <summary>Page load for the Add / Edit User form: roles and workers without a login.</summary>
+    /// <remarks>
+    /// **Used by:** Settings > Users, when the Add User or Edit popup opens.
+    /// **SP:** PL_M_USER. **Permission:** view on FID 9 (Admin by default).
+    ///
+    /// **Request:** ?SEC_KEY=&lt;key&gt;&amp;FID=9
+    ///
+    /// **Response (msgId 1):** T0 = roles (ROLE_SRNO, ROLE_NAME, UT_SRNO),
+    /// T1 = active workers not yet linked to a login (EMPLOYEE_SRNO, EMPLOYEE_CODE, EMPLOYEE_NAME, MOBILE_NO, EMAIL).
+    /// </remarks>
+    [Tags("Settings")]
+    [HttpGet("Pl_M_User")]
+    public async Task<ActionResult<MsgResponse>> Pl_M_User([FromQuery] PlMUserModel model)
+    {
+        var result = await _settingsRepositories.Pl_M_User(model);
+        return Ok(result);
+    }
+
+    /// <summary>Users grid, with search.</summary>
+    /// <remarks>
+    /// **Used by:** Settings > Users list.
+    /// **SP:** DG_M_USER. **Permission:** view on FID 9.
+    ///
+    /// **Request:** ?SEC_KEY=&lt;key&gt;&amp;FID=9&amp;COM_SEARCH=hr
+    ///
+    /// **Response (msgId 1):** T0 = users (USER_SRNO, USER_NAME, DISPLAY_NAME, ROLE_NAME, MOBILE_NO, EMAIL, EMPLOYEE_CODE,
+    /// EMPLOYEE_NAME, LAST_LOGIN_DATE dd/MM/yyyy hh:mmAM, STATUS_NAME, CAN_EDIT_DELETE). Never includes passwords.
+    /// </remarks>
+    [Tags("Settings")]
+    [HttpGet("Dg_M_User")]
+    public async Task<ActionResult<MsgResponse>> Dg_M_User([FromQuery] DgMUserModel model)
+    {
+        var result = await _settingsRepositories.Dg_M_User(model);
+        return Ok(result);
+    }
+
+    /// <summary>One user, for the edit form.</summary>
+    /// <remarks>
+    /// **Used by:** Settings > Users, Edit button on a grid row.
+    /// **SP:** DISP_M_USER. **Permission:** view on FID 9.
+    ///
+    /// **Request:** ?SEC_KEY=&lt;key&gt;&amp;FID=9&amp;v_USER_SRNO=2
+    ///
+    /// **Response (msgId 1):** T0 = one row (USER_SRNO, USER_NAME, DISPLAY_NAME, EMAIL, MOBILE_NO, ROLE_SRNO, ROLE_NAME,
+    /// EMPLOYEE_SRNO, EMPLOYEE_CODE, EMPLOYEE_NAME, IS_ACTIVE). **Response (msgId -1):** "User not found".
+    /// </remarks>
+    [Tags("Settings")]
+    [HttpGet("Disp_M_User")]
+    public async Task<ActionResult<MsgResponse>> Disp_M_User([FromQuery] DispMUserModel model)
+    {
+        var result = await _settingsRepositories.Disp_M_User(model);
+        return Ok(result);
+    }
+
+    /// <summary>Creates a login (V_FLAG A), e.g. for HR, or edits one (V_FLAG E).</summary>
+    /// <remarks>
+    /// **Used by:** Settings > Users, Add / Edit popup, Save button.
+    /// **SP:** IU_M_USER, in one transaction. On edit, the change text goes to the edit log after the save.
+    /// **Permission:** add or edit on FID 9.
+    ///
+    /// The password is hashed by the API (BCrypt) and never stored or logged as text. On edit, leave PASSWORD empty to keep it.
+    /// A user cannot change the role or status of their own login.
+    ///
+    /// **Request:**
+    ///
+    ///     { "SEC_KEY": "&lt;key&gt;", "FID": 9, "V_FLAG": "A", "v_USER_SRNO": 0, "USER_NAME": "priya.hr",
+    ///       "PASSWORD": "&lt;8+ characters&gt;", "DISPLAY_NAME": "Priya Sharma", "v_ROLE_SRNO": 2, "EMPLOYEE_SRNO": 0, "IS_ACTIVE": "Y" }
+    ///
+    /// **Response (msgId 1):** T0 = [{ USER_SRNO, USER_NAME }], T1 = edit-log metadata.
+    /// **Response (msgId 0):** "Password must be at least 8 characters".
+    /// **Response (msgId -1):** the SP's message, e.g. "User name priya.hr is already taken".
+    /// </remarks>
+    [Tags("Settings")]
+    [HttpPost("Iu_M_User")]
+    public async Task<ActionResult<MsgResponse>> Iu_M_User([FromBody] IuMUserModel model)
+    {
+        var result = await _settingsRepositories.Iu_M_User(model);
         return Ok(result);
     }
 

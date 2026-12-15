@@ -8,13 +8,13 @@ Runs as one Docker container on the shared MediLink droplet, using the shared SQ
 OmechHrm.Svc/
   Controllers/      AuthController (login, relogin, logout) + HrmController (all other APIs, [Tags] per module)
   Database/         DbConnectionFactory, DapperRepository.MultiTableData (T0..Tn), SpParams (default params)
-  Models/           DefaultParameters, Response_Model (MsgResponse), Auth/, Workers/ (one nested class per API)
-  Repositories/     Auth/, Workers/ — one method per API, same name as the API
+  Models/           DefaultParameters, Response_Model (MsgResponse), Auth/, Workers/, Settings/ (one nested class per API)
+  Repositories/     Auth/, Workers/, Settings/ — one method per API, same name as the API
   Service/          Api_Executor (the one common function: log, DF_PARA, SEC_KEY, permission, SP, errors),
                     JWT_Service, Swagger_Services, DF_VD, UserPermission, Log_Service, EditLog_Service,
                     Background_Task, ServiceExtention (all DI), Startup_Task (first Admin)
   Utils/            CommonUtils (dd/MM/yyyy dates, log key)
-db/                 00_SETUP_DATABASE, 01 tables, 02 tables, 03 procedures, 04 seed, fixes/ (later changes)
+db/                 00_SETUP_DATABASE, 01-02 tables, 03 procedures, 04 seed, 05 user procedures, fixes/ (later changes)
 deploy/             docker-compose.yml, db-migrate.sh
 .github/workflows/  ci.yml, deploy.yml
 ```
