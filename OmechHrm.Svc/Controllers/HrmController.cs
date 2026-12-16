@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OmechHrm.Svc.Models.Response_Model;
+using OmechHrm.Svc.Repositories.Attendance;
 using OmechHrm.Svc.Repositories.Settings;
 using OmechHrm.Svc.Repositories.Workers;
+using static OmechHrm.Svc.Models.Attendance.AttendanceComModel;
 using static OmechHrm.Svc.Models.Settings.SettingsComModel;
 using static OmechHrm.Svc.Models.Workers.WorkersComModel;
 
@@ -21,11 +23,14 @@ public class HrmController : ControllerBase
 {
     private readonly IWorkersRepositories _workersRepositories;
     private readonly ISettingsRepositories _settingsRepositories;
+    private readonly IAttendanceRepositories _attendanceRepositories;
 
-    public HrmController(IWorkersRepositories workersRepositories, ISettingsRepositories settingsRepositories)
+    public HrmController(IWorkersRepositories workersRepositories, ISettingsRepositories settingsRepositories,
+        IAttendanceRepositories attendanceRepositories)
     {
         _workersRepositories = workersRepositories;
         _settingsRepositories = settingsRepositories;
+        _attendanceRepositories = attendanceRepositories;
     }
 
     #region Workers > Add / edit worker (FID 4)
@@ -195,6 +200,196 @@ public class HrmController : ControllerBase
         var result = await _settingsRepositories.Iu_M_User(model);
         return Ok(result);
     }
+
+    #endregion
+
+    #region Attendance > daily attendance and muster roll (FID 2)
+
+    /// <summary>Page load for the Attendance page: statuses, departments, today and grace, active workers.</summary>
+    /// <remarks>
+    /// **Used by:** Attendance page, on open.
+    /// **SP:** PL_AT_ATTENDANCE. **Permission:** view on FID 2.
+    ///
+    /// **Request:** ?SEC_KEY=&lt;key&gt;&amp;FID=2
+    ///
+    /// **Response (msgId 1):**
+    /// T0 = statuses (ATT_STATUS_SRNO, ATT_STATUS_NAME, SHORT_NAME, COLOR_HEX, DAY_VALUE): 1 Present, 2 Absent, 3 Half day, 4 Leave, 5 Holiday, 6 Weekly off,
+    /// T1 = departments (DEPARTMENT_SRNO, DEPARTMENT_CODE, DEPARTMENT_NAME),
+    /// T2 = one row (TODAY dd/MM/yyyy, CURRENT_MONTH, CURRENT_YEAR, GRACE_MIN),
+    /// T3 = active workers (EMPLOYEE_SRNO, EMPLOYEE_CODE, EMPLOYEE_NAME, DEPARTMENT_SRNO, DEPARTMENT_NAME, SHIFT_NAME, SHIFT_TIME).
+    /// </remarks>
+    [Tags("Attendance")]
+    [HttpGet("Pl_At_Attendance")]
+    public async Task<ActionResult<MsgResponse>> Pl_At_Attendance([FromQuery] PlAtAttendanceModel model)
+        => Ok(await _attendanceRepositories.Pl_At_Attendance(model));
+
+    /// <summary>Daily attendance list: every active worker for one date, marked or not, plus the day's counts.</summary>
+    /// <remarks>
+    /// **Used by:** Attendance page, daily list / calendar day (on open, date change, department filter, search).
+    /// **SP:** DG_AT_ATTENDANCE. **Permission:** view on FID 2.
+    ///
+    /// **Request:** ?SEC_KEY=&lt;key&gt;&amp;FID=2&amp;ATT_DATE=16/12/2026&amp;DEPARTMENT_SRNO=0&amp;COM_SEARCH=
+    ///
+    /// **Response (msgId 1):**
+    /// T0 = workers (EMPLOYEE_SRNO, EMPLOYEE_CODE, EMPLOYEE_NAME, DESIGNATION, DEPARTMENT_NAME, SHIFT_NAME, SHIFT_TIME,
+    /// ATTENDANCE_SRNO (0 = not marked), ATT_STATUS_SRNO (0 = not marked), ATT_STATUS_NAME, SHORT_NAME, COLOR_HEX,
+    /// IN_TIME, OUT_TIME (HH:mm or ""), LATE_MIN, IS_LATE, WORK_HOURS, OT_HOURS, REMARKS, IS_MARKED, CAN_EDIT_DELETE).
+    /// Unmarked holidays and weekly offs come back as status 5 / 6 with IS_MARKED = No.
+    /// T1 = one row (ATT_DATE, DAY_NAME, IS_HOLIDAY, HOLIDAY_NAME, TOTAL_COUNT, PRESENT_COUNT, ABSENT_COUNT, HALF_DAY_COUNT,
+    /// LEAVE_COUNT, OFF_COUNT, NOT_MARKED_COUNT, LATE_COUNT).
+    /// </remarks>
+    [Tags("Attendance")]
+    [HttpGet("Dg_At_Attendance")]
+    public async Task<ActionResult<MsgResponse>> Dg_At_Attendance([FromQuery] DgAtAttendanceModel model)
+        => Ok(await _attendanceRepositories.Dg_At_Attendance(model));
+
+    /// <summary>One worker's day, for the day-detail / edit popup (also for days not yet marked).</summary>
+    /// <remarks>
+    /// **Used by:** Attendance page, clicking a worker's day (list row, calendar day or muster cell).
+    /// **SP:** DISP_AT_ATTENDANCE. **Permission:** view on FID 2.
+    ///
+    /// **Request:** ?SEC_KEY=&lt;key&gt;&amp;FID=2&amp;EMPLOYEE_SRNO=12&amp;ATT_DATE=16/12/2026
+    ///
+    /// **Response (msgId 1):** T0 = one row (EMPLOYEE_SRNO, EMPLOYEE_CODE, EMPLOYEE_NAME, DEPARTMENT_NAME, ATT_DATE, ATTENDANCE_SRNO,
+    /// SHIFT_NAME, SHIFT_TIME, ATT_STATUS_SRNO, ATT_STATUS_NAME, SHORT_NAME, COLOR_HEX, IN_TIME, OUT_TIME, LATE_MIN, WORK_HOURS,
+    /// OT_HOURS, REMARKS, HOLIDAY_NAME, IS_MARKED, LAST_SAVED_ON).
+    /// **Response (msgId -1):** "Worker not found".
+    /// </remarks>
+    [Tags("Attendance")]
+    [HttpGet("Disp_At_Attendance")]
+    public async Task<ActionResult<MsgResponse>> Disp_At_Attendance([FromQuery] DispAtAttendanceModel model)
+        => Ok(await _attendanceRepositories.Disp_At_Attendance(model));
+
+    /// <summary>Marks one worker for one day. Adds the day's row, or updates it if the day is already marked.</summary>
+    /// <remarks>
+    /// **Used by:** manual attendance popup / day-detail edit, Save button.
+    /// **SP:** IU_AT_ATTENDANCE, in one transaction. Changing an existing mark writes the edit log after the save.
+    /// **Permission:** add or edit on FID 2.
+    ///
+    /// The SP works out late minutes (in time after shift start + grace), work hours, OT (beyond the shift length) and,
+    /// with ATT_STATUS_SRNO = 0, the status. Out earlier than in = night shift ending next day.
+    /// Times are only allowed with Present (1), Half day (3) or 0. No future dates, no dates before joining.
+    ///
+    /// **Request:**
+    ///
+    ///     { "SEC_KEY": "&lt;key&gt;", "FID": 2, "EMPLOYEE_SRNO": 12, "ATT_DATE": "16/12/2026",
+    ///       "IN_TIME": "06:12", "OUT_TIME": "14:05", "ATT_STATUS_SRNO": 0, "REMARKS": "" }
+    ///
+    /// **Response (msgId 1):** T0 = [{ ATTENDANCE_SRNO, EMPLOYEE_SRNO, EMPLOYEE_CODE, ATT_DATE, ATT_STATUS_SRNO, ATT_STATUS_NAME,
+    /// SHORT_NAME, COLOR_HEX, LATE_MIN, WORK_HOURS, OT_HOURS, ACTION_FLAG (A added / E updated) }], T1 = edit-log metadata.
+    /// **Response (msgId 0):** format problem, e.g. "In time must be HH:mm (24-hour), e.g. 06:05".
+    /// **Response (msgId -1):** the SP's message, e.g. "OM-1001 on 20/12/2026: attendance cannot be marked for a future date".
+    /// </remarks>
+    [Tags("Attendance")]
+    [HttpPost("Iu_At_Attendance")]
+    public async Task<ActionResult<MsgResponse>> Iu_At_Attendance([FromBody] IuAtAttendanceModel model)
+        => Ok(await _attendanceRepositories.Iu_At_Attendance(model));
+
+    /// <summary>Saves many marks at once (bulk mark, daily muster book entry). All or nothing.</summary>
+    /// <remarks>
+    /// **Used by:** bulk mark popup (several workers x a date range, the UI sends one entry per worker per date) and
+    /// the daily muster entry sheet.
+    /// **SP:** IU_AT_ATTENDANCE once per entry, all in one transaction: if any entry fails, nothing is saved and its message is returned.
+    /// **Permission:** add or edit on FID 2. No edit log for bulk saves.
+    ///
+    /// **Request:** 1 to 1000 entries, each with the same fields as Iu_At_Attendance.
+    ///
+    ///     { "SEC_KEY": "&lt;key&gt;", "FID": 2, "ENTRIES": [
+    ///         { "EMPLOYEE_SRNO": 12, "ATT_DATE": "16/12/2026", "IN_TIME": "", "OUT_TIME": "", "ATT_STATUS_SRNO": 1, "REMARKS": "" },
+    ///         { "EMPLOYEE_SRNO": 13, "ATT_DATE": "16/12/2026", "IN_TIME": "", "OUT_TIME": "", "ATT_STATUS_SRNO": 2, "REMARKS": "" } ] }
+    ///
+    /// **Response (msgId 1):** T0 = [{ SAVED_COUNT }].
+    /// **Response (msgId 0):** e.g. "Row 3: Date must be dd/MM/yyyy" or "Row 5: the same worker and date appear twice".
+    /// **Response (msgId -1):** the SP's message for the first failing entry, e.g. "OM-2004 on 01/12/2026: date is before the joining date".
+    /// </remarks>
+    [Tags("Attendance")]
+    [HttpPost("Iu_At_Attendance_Bulk")]
+    public async Task<ActionResult<MsgResponse>> Iu_At_Attendance_Bulk([FromBody] IuAtAttendanceBulkModel model)
+        => Ok(await _attendanceRepositories.Iu_At_Attendance_Bulk(model));
+
+    /// <summary>Clears one day's mark. The day goes back to Not marked (or Holiday / Weekly off).</summary>
+    /// <remarks>
+    /// **Used by:** day-detail popup, Clear / Delete button (show only when CAN_EDIT_DELETE = Yes and IS_MARKED = Yes).
+    /// **SP:** DEL_AT_ATTENDANCE (soft delete). **Permission:** delete on FID 2.
+    ///
+    /// **Request:** { "SEC_KEY": "&lt;key&gt;", "FID": 2, "ATTENDANCE_SRNO": 45 }
+    ///
+    /// **Response (msgId 1):** T0 = [{ ATTENDANCE_SRNO }]. **Response (msgId -1):** "Attendance record not found".
+    /// </remarks>
+    [Tags("Attendance")]
+    [HttpPost("Del_At_Attendance")]
+    public async Task<ActionResult<MsgResponse>> Del_At_Attendance([FromBody] DelAtAttendanceModel model)
+        => Ok(await _attendanceRepositories.Del_At_Attendance(model));
+
+    /// <summary>Monthly muster roll: days, workers with month totals, and one cell per worker per day.</summary>
+    /// <remarks>
+    /// **Used by:** Attendance page, Muster roll / grid tab, and its PDF / Excel export.
+    /// **SP:** RPT_AT_MUSTER_ROLL. **Permission:** view on FID 2.
+    ///
+    /// **Request:** ?SEC_KEY=&lt;key&gt;&amp;FID=2&amp;MONTH_NO=12&amp;YEAR_NO=2026&amp;DEPARTMENT_SRNO=0&amp;COM_SEARCH=
+    ///
+    /// **Response (msgId 1):**
+    /// T0 = days (DAY_NO, ATT_DATE, DAY_NAME, IS_HOLIDAY, HOLIDAY_NAME, IS_SUNDAY): the grid columns,
+    /// T1 = workers (EMPLOYEE_SRNO, EMPLOYEE_CODE, EMPLOYEE_NAME, DESIGNATION, DEPARTMENT_NAME, EMP_CATEGORY_NAME, PRESENT_DAYS,
+    /// ABSENT_DAYS, HALF_DAYS, LEAVE_DAYS, HOLIDAY_DAYS, WEEKLY_OFF_DAYS, NOT_MARKED_DAYS, PAYABLE_DAYS, LATE_COUNT, OT_HOURS): the grid rows,
+    /// T2 = cells (EMPLOYEE_SRNO, DAY_NO, ATT_STATUS_SRNO, SHORT_NAME, COLOR_HEX, IN_TIME, OUT_TIME, IS_LATE, IS_MARKED);
+    /// SHORT_NAME "" = before joining or a future day (leave the cell empty), "-" = not marked,
+    /// T3 = legend (ATT_STATUS_SRNO, ATT_STATUS_NAME, SHORT_NAME, COLOR_HEX).
+    /// </remarks>
+    [Tags("Attendance")]
+    [HttpGet("Rpt_At_Muster_Roll")]
+    public async Task<ActionResult<MsgResponse>> Rpt_At_Muster_Roll([FromQuery] RptAtMusterRollModel model)
+        => Ok(await _attendanceRepositories.Rpt_At_Muster_Roll(model));
+
+    #endregion
+
+    #region Settings > Holidays (FID 10)
+
+    /// <summary>Holidays of one year.</summary>
+    /// <remarks>
+    /// **Used by:** Settings > Holidays tab (on open and year change).
+    /// **SP:** DG_M_HOLIDAY. **Permission:** view on FID 10 (Admin and HR by default).
+    ///
+    /// **Request:** ?SEC_KEY=&lt;key&gt;&amp;FID=10&amp;YEAR_NO=2026
+    ///
+    /// **Response (msgId 1):** T0 = holidays (HOLIDAY_SRNO, HOLIDAY_DATE dd/MM/yyyy, DAY_NAME, HOLIDAY_NAME, IS_PAID Yes/No, CAN_EDIT_DELETE).
+    /// </remarks>
+    [Tags("Settings")]
+    [HttpGet("Dg_M_Holiday")]
+    public async Task<ActionResult<MsgResponse>> Dg_M_Holiday([FromQuery] DgMHolidayModel model)
+        => Ok(await _attendanceRepositories.Dg_M_Holiday(model));
+
+    /// <summary>Adds (V_FLAG A) or edits (V_FLAG E) a holiday. One holiday per date.</summary>
+    /// <remarks>
+    /// **Used by:** Settings > Holidays, Add / Edit popup, Save button. The edit popup fills from the grid row.
+    /// **SP:** IU_M_HOLIDAY, in one transaction; edits are written to the edit log. **Permission:** add or edit on FID 10.
+    ///
+    /// **Request:**
+    ///
+    ///     { "SEC_KEY": "&lt;key&gt;", "FID": 10, "V_FLAG": "A", "HOLIDAY_SRNO": 0, "HOLIDAY_DATE": "26/01/2027",
+    ///       "HOLIDAY_NAME": "Republic Day", "IS_PAID": "Yes" }
+    ///
+    /// **Response (msgId 1):** T0 = [{ HOLIDAY_SRNO }], T1 = edit-log metadata.
+    /// **Response (msgId -1):** e.g. "A holiday is already declared on 26/01/2027".
+    /// </remarks>
+    [Tags("Settings")]
+    [HttpPost("Iu_M_Holiday")]
+    public async Task<ActionResult<MsgResponse>> Iu_M_Holiday([FromBody] IuMHolidayModel model)
+        => Ok(await _attendanceRepositories.Iu_M_Holiday(model));
+
+    /// <summary>Deletes a holiday. Marks already saved on that date are kept.</summary>
+    /// <remarks>
+    /// **Used by:** Settings > Holidays, Delete button on a grid row.
+    /// **SP:** DEL_M_HOLIDAY (soft delete). **Permission:** delete on FID 10.
+    ///
+    /// **Request:** { "SEC_KEY": "&lt;key&gt;", "FID": 10, "HOLIDAY_SRNO": 3 }
+    ///
+    /// **Response (msgId 1):** T0 = [{ HOLIDAY_SRNO }]. **Response (msgId -1):** "Holiday not found".
+    /// </remarks>
+    [Tags("Settings")]
+    [HttpPost("Del_M_Holiday")]
+    public async Task<ActionResult<MsgResponse>> Del_M_Holiday([FromBody] DelMHolidayModel model)
+        => Ok(await _attendanceRepositories.Del_M_Holiday(model));
 
     #endregion
 }

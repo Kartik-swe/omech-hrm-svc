@@ -14,7 +14,7 @@ OmechHrm.Svc/
                     JWT_Service, Swagger_Services, DF_VD, UserPermission, Log_Service, EditLog_Service,
                     Background_Task, ServiceExtention (all DI), Startup_Task (first Admin)
   Utils/            CommonUtils (dd/MM/yyyy dates, log key)
-db/                 00_SETUP_DATABASE, 01-02 tables, 03 procedures, 04 seed, 05 user procedures, fixes/ (later changes)
+db/                 00_SETUP_DATABASE, 01-02 tables, 03 procedures, 04 seed, 05 user procedures, fixes/ (later changes: 06-07 attendance, muster roll, holidays)
 deploy/             docker-compose.yml, db-migrate.sh
 .github/workflows/  ci.yml, deploy.yml
 ```

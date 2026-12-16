@@ -1,4 +1,5 @@
 using OmechHrm.Svc.Database;
+using OmechHrm.Svc.Repositories.Attendance;
 using OmechHrm.Svc.Repositories.Auth;
 using OmechHrm.Svc.Repositories.Settings;
 using OmechHrm.Svc.Repositories.Workers;
@@ -34,6 +35,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAuthRepositories, AuthRepositories>();
         services.AddScoped<IWorkersRepositories, WorkersRepositories>();
         services.AddScoped<ISettingsRepositories, SettingsRepositories>();
+        services.AddScoped<IAttendanceRepositories, AttendanceRepositories>();
 
         // Startup: create the first Admin login when the server .env asks for it
         services.AddHostedService<AdminBootstrapService>();

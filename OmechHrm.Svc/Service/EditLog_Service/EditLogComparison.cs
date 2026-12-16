@@ -42,6 +42,26 @@ public static class EditLogComparison
             : text.Replace(". against ", ". Password changed. against ");
     }
 
+    /// <summary>Attendance page. Compares DISP_AT_ATTENDANCE before and after the save (status shows its name).</summary>
+    public static string Attendance_Comp(IDictionary<string, object?>? oldRow, IDictionary<string, object?>? newRow, string recordRef)
+    {
+        var fields = new (string Column, string Label)[]
+        {
+            ("ATT_STATUS_NAME", "Status"), ("IN_TIME", "In time"), ("OUT_TIME", "Out time"), ("REMARKS", "Remarks")
+        };
+        return BuildLog("Attendance", oldRow, newRow, fields, "Worker", recordRef);
+    }
+
+    /// <summary>Holidays page.</summary>
+    public static string Holidays_Comp(IDictionary<string, object?>? oldRow, IDictionary<string, object?>? newRow)
+    {
+        var fields = new (string Column, string Label)[]
+        {
+            ("HOLIDAY_DATE", "Date"), ("HOLIDAY_NAME", "Name"), ("IS_PAID", "Paid")
+        };
+        return BuildLog("Holiday", oldRow, newRow, fields, "Holiday", newRow?["HOLIDAY_NAME"]?.ToString());
+    }
+
     /// <summary>Shared builder: one "&lt;Label&gt; changed from &lt;old&gt; to &lt;new&gt;" line per changed field.</summary>
     public static string BuildLog(string recordName, IDictionary<string, object?>? oldRow, IDictionary<string, object?>? newRow,
         IEnumerable<(string Column, string Label)> fields, string refName, string? refValue)
