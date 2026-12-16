@@ -15,8 +15,9 @@ services:
       Jwt__Key: ${JWT_SECRET}
       AppSettings__SecKey: ${SEC_KEY}
       AppSettings__EnableSwagger: ${ENABLE_SWAGGER:-N}
-      # Comma-separated list of exact origins, e.g. http://localhost:5173,https://app.example.com
-      AppSettings__AllowedOrigins__0: ${ALLOWED_ORIGIN:-http://localhost:5173}
+      # CORS_ORIGINS: comma-separated exact origins, e.g. http://localhost:5173,https://app.example.com
+      # Default "*" = any origin, for development only. Set CORS_ORIGINS in .env to lock it down.
+      AppSettings__AllowedOrigins__0: ${CORS_ORIGINS:-*}
       AdminSetup__InitialPassword: ${ADMIN_INITIAL_PASSWORD:-}
       # Small-server memory settings: workstation GC, heap capped at 192 MB (under the 256 MB container cap)
       DOTNET_gcServer: "0"

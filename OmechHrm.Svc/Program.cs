@@ -11,17 +11,20 @@ builder.Services.AddControllers().AddJsonOptions(o =>
     o.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);   // { msgId, msg }; SP columns keep their names
 builder.Services.AddEndpointsApiExplorer();
 // CORS: AppSettings:AllowedOrigins entries may each hold a comma-separated list
-// (ALLOWED_ORIGIN in .env, e.g. "http://localhost:5173,https://ais-dev-....run.app"). Exact origins only, no trailing slash.
+// (CORS_ORIGINS in .env; "*" = any, e.g. "http://localhost:5173,https://ais-dev-....run.app"). Exact origins only, no trailing slash.
 var allowedOrigins = (builder.Configuration.GetSection("AppSettings:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>())
     .SelectMany(v => v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
     .Select(v => v.TrimEnd('/'))
     .Distinct(StringComparer.OrdinalIgnoreCase)
     .ToArray();
-builder.Services.AddCors(o => o.AddPolicy("AllowUi", p => p
-    .WithOrigins(allowedOrigins)
-    .AllowAnyMethod()                                            // includes the OPTIONS preflight
-    .WithHeaders("Content-Type", "Authorization")
-    .SetPreflightMaxAge(TimeSpan.FromHours(1))));
+bool allowAnyOrigin = allowedOrigins.Contains("*");             // "*" = any origin (dev only; bearer token, no cookies)
+builder.Services.AddCors(o => o.AddPolicy("AllowUi", p =>
+{
+    if (allowAnyOrigin) p.AllowAnyOrigin(); else p.WithOrigins(allowedOrigins);
+    p.AllowAnyMethod()                                            // includes the OPTIONS preflight
+     .WithHeaders("Content-Type", "Authorization")
+     .SetPreflightMaxAge(TimeSpan.FromHours(1));
+}));
 builder.Services.AddAuthorization();
 builder.Services.AddJwtAuthentication(builder.Configuration);   // Service/JWT_Service
 builder.Services.AddSwaggerDocumentation();                     // Service/Swagger_Services
