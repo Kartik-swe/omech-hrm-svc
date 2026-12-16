@@ -15,6 +15,7 @@ services:
       Jwt__Key: ${JWT_SECRET}
       AppSettings__SecKey: ${SEC_KEY}
       AppSettings__EnableSwagger: ${ENABLE_SWAGGER:-N}
+      # Comma-separated list of exact origins, e.g. http://localhost:5173,https://app.example.com
       AppSettings__AllowedOrigins__0: ${ALLOWED_ORIGIN:-http://localhost:5173}
       AdminSetup__InitialPassword: ${ADMIN_INITIAL_PASSWORD:-}
       # Small-server memory settings: workstation GC, heap capped at 192 MB (under the 256 MB container cap)
