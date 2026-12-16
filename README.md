@@ -33,7 +33,7 @@ deploy/             docker-compose.yml, db-migrate.sh
 | DB_CONNECTION            | ConnectionStrings:DBWeb         |
 | JWT_SECRET (32+ chars)   | Jwt:Key                         |
 | SEC_KEY                  | AppSettings:SecKey              |
-| ALLOWED_ORIGIN           | AppSettings:AllowedOrigins[0]   |
+| CORS_ORIGINS (comma-separated list; default `*` = any, dev only) | AppSettings:AllowedOrigins[0]   |
 | ENABLE_SWAGGER (Y/N)     | AppSettings:EnableSwagger       |
 | ADMIN_INITIAL_PASSWORD   | AdminSetup:InitialPassword (first start only; remove after) |
 
