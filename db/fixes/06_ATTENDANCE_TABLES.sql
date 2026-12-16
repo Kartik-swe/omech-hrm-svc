@@ -1,0 +1,134 @@
+-- 06_ATTENDANCE_TABLES.sql
+-- Omech HRM: attendance and muster roll tables (v1, 2026-12-16). Table names and columns approved by Kartik.
+--   T_ATT_STATUS  : fixed day statuses (script only)
+--   AT_ATTENDANCE : one row per employee per day (AT_ = attendance module transactions)
+--   M_HOLIDAY     : declared holidays, edited from Settings > Holidays
+-- The monthly muster roll is a report over AT_ATTENDANCE (RPT_AT_MUSTER_ROLL), so it has no table.
+-- Weekly off and default shift come from M_EMPLOYEE; grace minutes from M_CONFIG row 1.
+-- Also adds the Holidays form (FID 10) and the starting rights for Attendance (FID 2) and Holidays.
+USE [DV_OMECH_HRM];
+GO
+------------->  Filtered unique indexes need these ON (sqlcmd defaults QUOTED_IDENTIFIER to OFF)
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+GO
+
+------------->  Day status shown in the attendance screens and muster cells. Numbers are fixed; code uses them directly.
+CREATE TABLE DBO.T_ATT_STATUS (
+    ATT_STATUS_SRNO      NUMERIC(18,0)  NOT NULL,
+    ATT_STATUS_NAME      NVARCHAR(50)   NOT NULL,
+    SHORT_NAME           NVARCHAR(5)    NOT NULL,
+    DAY_VALUE            NUMERIC(18,2)  NOT NULL CONSTRAINT DF_T_ATT_STATUS_DAY_VALUE DEFAULT (0),
+    COLOR_HEX            NVARCHAR(10)   NOT NULL,
+    DISPLAY_ORDER        NUMERIC(18,0)  NOT NULL CONSTRAINT DF_T_ATT_STATUS_DISPLAY_ORDER DEFAULT (0),
+    C_DATE               DATETIME       NOT NULL CONSTRAINT DF_T_ATT_STATUS_C_DATE DEFAULT (DBO.GET_DT_TZ()),
+    C_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_T_ATT_STATUS_C_BY DEFAULT (0),
+    M_DATE               DATETIME       NULL    ,
+    M_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_T_ATT_STATUS_M_BY DEFAULT (0),
+    D_FLAG               CHAR(1)        NOT NULL CONSTRAINT DF_T_ATT_STATUS_D_FLAG DEFAULT ('N'),
+    D_DATE               DATETIME       NULL    ,
+    D_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_T_ATT_STATUS_D_BY DEFAULT (0),
+    CONSTRAINT PK_T_ATT_STATUS PRIMARY KEY (ATT_STATUS_SRNO),
+    CONSTRAINT UQ_T_ATT_STATUS_ATT_STATUS_NAME UNIQUE (ATT_STATUS_NAME),
+    CONSTRAINT UQ_T_ATT_STATUS_SHORT_NAME UNIQUE (SHORT_NAME)
+);
+GO
+
+------------->  One attendance row per employee per day. Late / work / OT minutes are worked out by IU_AT_ATTENDANCE.
+CREATE TABLE DBO.AT_ATTENDANCE (
+    ATTENDANCE_SRNO      NUMERIC(18,0)  NOT NULL,
+    EMPLOYEE_SRNO        NUMERIC(18,0)  NOT NULL CONSTRAINT DF_AT_ATTENDANCE_EMPLOYEE_SRNO DEFAULT (0),
+    ATT_DATE             DATE           NOT NULL,
+    SHIFT_SRNO           NUMERIC(18,0)  NOT NULL CONSTRAINT DF_AT_ATTENDANCE_SHIFT_SRNO DEFAULT (0),
+    IN_TIME              TIME(0)        NULL    ,
+    OUT_TIME             TIME(0)        NULL    ,
+    ATT_STATUS_SRNO      NUMERIC(18,0)  NOT NULL CONSTRAINT DF_AT_ATTENDANCE_ATT_STATUS_SRNO DEFAULT (0),
+    LATE_MIN             NUMERIC(18,0)  NOT NULL CONSTRAINT DF_AT_ATTENDANCE_LATE_MIN DEFAULT (0),
+    WORK_MIN             NUMERIC(18,0)  NOT NULL CONSTRAINT DF_AT_ATTENDANCE_WORK_MIN DEFAULT (0),
+    OT_MIN               NUMERIC(18,0)  NOT NULL CONSTRAINT DF_AT_ATTENDANCE_OT_MIN DEFAULT (0),
+    REMARKS              NVARCHAR(250)  NULL    ,
+    C_DATE               DATETIME       NOT NULL CONSTRAINT DF_AT_ATTENDANCE_C_DATE DEFAULT (DBO.GET_DT_TZ()),
+    C_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_AT_ATTENDANCE_C_BY DEFAULT (0),
+    M_DATE               DATETIME       NULL    ,
+    M_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_AT_ATTENDANCE_M_BY DEFAULT (0),
+    D_FLAG               CHAR(1)        NOT NULL CONSTRAINT DF_AT_ATTENDANCE_D_FLAG DEFAULT ('N'),
+    D_DATE               DATETIME       NULL    ,
+    D_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_AT_ATTENDANCE_D_BY DEFAULT (0),
+    CONSTRAINT PK_AT_ATTENDANCE PRIMARY KEY (ATTENDANCE_SRNO)
+);
+GO
+------------->  One live row per employee per day (deleted rows are kept for history, so the index skips them)
+CREATE UNIQUE INDEX UQ_AT_ATTENDANCE_EMPLOYEE_SRNO_ATT_DATE ON DBO.AT_ATTENDANCE (EMPLOYEE_SRNO, ATT_DATE) WHERE D_FLAG = 'N';
+GO
+CREATE INDEX IX_AT_ATTENDANCE_ATT_DATE ON DBO.AT_ATTENDANCE (ATT_DATE) INCLUDE (EMPLOYEE_SRNO, ATT_STATUS_SRNO, D_FLAG);
+GO
+
+------------->  Declared holidays. The muster shows H on these days.
+CREATE TABLE DBO.M_HOLIDAY (
+    HOLIDAY_SRNO         NUMERIC(18,0)  NOT NULL,
+    HOLIDAY_DATE         DATE           NOT NULL,
+    HOLIDAY_NAME         NVARCHAR(100)  NOT NULL,
+    IS_PAID              NVARCHAR(3)    NOT NULL CONSTRAINT DF_M_HOLIDAY_IS_PAID DEFAULT (N'Yes'),
+    C_DATE               DATETIME       NOT NULL CONSTRAINT DF_M_HOLIDAY_C_DATE DEFAULT (DBO.GET_DT_TZ()),
+    C_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_HOLIDAY_C_BY DEFAULT (0),
+    M_DATE               DATETIME       NULL    ,
+    M_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_HOLIDAY_M_BY DEFAULT (0),
+    D_FLAG               CHAR(1)        NOT NULL CONSTRAINT DF_M_HOLIDAY_D_FLAG DEFAULT ('N'),
+    D_DATE               DATETIME       NULL    ,
+    D_BY                 NUMERIC(18,0)  NOT NULL CONSTRAINT DF_M_HOLIDAY_D_BY DEFAULT (0),
+    CONSTRAINT PK_M_HOLIDAY PRIMARY KEY (HOLIDAY_SRNO)
+);
+GO
+CREATE UNIQUE INDEX UQ_M_HOLIDAY_HOLIDAY_DATE ON DBO.M_HOLIDAY (HOLIDAY_DATE) WHERE D_FLAG = 'N';
+GO
+
+------------->  Seed: day statuses. DAY_VALUE = days the status counts as in the muster's payable days.
+------------->  Leave counts as 1 for now; the leave module will split paid and unpaid leave.
+INSERT INTO DBO.T_ATT_STATUS (ATT_STATUS_SRNO, ATT_STATUS_NAME, SHORT_NAME, DAY_VALUE, COLOR_HEX, DISPLAY_ORDER) VALUES
+ (1, N'Present',    N'P',  1.00, N'#16A34A', 1),
+ (2, N'Absent',     N'A',  0.00, N'#DC2626', 2),
+ (3, N'Half day',   N'HD', 0.50, N'#F59E0B', 3),
+ (4, N'Leave',      N'L',  1.00, N'#2563EB', 4),
+ (5, N'Holiday',    N'H',  1.00, N'#7C3AED', 5),
+ (6, N'Weekly off', N'WO', 1.00, N'#6B7280', 6);
+GO
+
+------------->  Seed: Holidays page (FID 10) under the Settings module, so HR can manage holidays without the Users page
+IF NOT EXISTS (SELECT 1 FROM DBO.M_FORM_MASTER WHERE FORM_SRNO = 10)
+    INSERT INTO DBO.M_FORM_MASTER (FORM_SRNO, FORM_NAME, MODULE_SRNO, FORM_URL, DISPLAY_ORDER)
+    VALUES (10, N'Holidays', 9, N'/settings/holidays', 10);
+GO
+
+------------->  Seed rights: Admin full on Holidays; HR full on Attendance (FID 2) and Holidays (FID 10)
+DECLARE @NEXT NUMERIC(18,0);
+SELECT @NEXT = ISNULL(MAX(FORM_ROLE_MAP_SRNO), 0) FROM DBO.M_FORM_ROLE_MAP;
+
+IF NOT EXISTS (SELECT 1 FROM DBO.M_FORM_ROLE_MAP WHERE ROLE_SRNO = 1 AND FORM_SRNO = 10 AND D_FLAG = 'N')
+BEGIN
+    SET @NEXT = @NEXT + 1;
+    INSERT INTO DBO.M_FORM_ROLE_MAP (FORM_ROLE_MAP_SRNO, ROLE_SRNO, FORM_SRNO, CAN_VIEW, CAN_ADD, CAN_EDIT, CAN_DELETE)
+    VALUES (@NEXT, 1, 10, N'Yes', N'Yes', N'Yes', N'Yes');
+END
+IF NOT EXISTS (SELECT 1 FROM DBO.M_FORM_ROLE_MAP WHERE ROLE_SRNO = 2 AND FORM_SRNO = 2 AND D_FLAG = 'N')
+BEGIN
+    SET @NEXT = @NEXT + 1;
+    INSERT INTO DBO.M_FORM_ROLE_MAP (FORM_ROLE_MAP_SRNO, ROLE_SRNO, FORM_SRNO, CAN_VIEW, CAN_ADD, CAN_EDIT, CAN_DELETE)
+    VALUES (@NEXT, 2, 2, N'Yes', N'Yes', N'Yes', N'Yes');
+END
+IF NOT EXISTS (SELECT 1 FROM DBO.M_FORM_ROLE_MAP WHERE ROLE_SRNO = 2 AND FORM_SRNO = 10 AND D_FLAG = 'N')
+BEGIN
+    SET @NEXT = @NEXT + 1;
+    INSERT INTO DBO.M_FORM_ROLE_MAP (FORM_ROLE_MAP_SRNO, ROLE_SRNO, FORM_SRNO, CAN_VIEW, CAN_ADD, CAN_EDIT, CAN_DELETE)
+    VALUES (@NEXT, 2, 10, N'Yes', N'Yes', N'Yes', N'Yes');
+END
+GO
+
+------------->  Check
+SELECT ATT_STATUS_SRNO, ATT_STATUS_NAME, SHORT_NAME, DAY_VALUE, COLOR_HEX FROM DBO.T_ATT_STATUS ORDER BY DISPLAY_ORDER;
+SELECT R.ROLE_NAME, F.FORM_NAME, M.CAN_VIEW, M.CAN_ADD, M.CAN_EDIT, M.CAN_DELETE
+FROM DBO.M_FORM_ROLE_MAP M
+JOIN DBO.T_USER_ROLE R ON R.ROLE_SRNO = M.ROLE_SRNO
+JOIN DBO.M_FORM_MASTER F ON F.FORM_SRNO = M.FORM_SRNO
+WHERE M.D_FLAG = 'N' AND M.FORM_SRNO IN (2, 10)
+ORDER BY M.ROLE_SRNO, M.FORM_SRNO;
+GO
