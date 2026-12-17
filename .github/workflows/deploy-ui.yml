@@ -1,0 +1,106 @@
+name: Deploy UI
+# Publishes the React UI (Kartik-swe/omech-hrm-aistudio, pushed by Google AI Studio) to the droplet.
+# Checks the UI repo's main branch every 5 minutes; when it has a new commit, builds it here and copies
+# the files to /opt/omechhrm/ui, which the svc container serves at https://omechhrm.142.93.213.61.sslip.io/
+# (API stays at /api, Swagger at /swagger). Nothing is added to the UI repo, so AI Studio is not disturbed.
+# Run by hand (Actions > Deploy UI > Run workflow) to force a rebuild even when nothing changed.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/deploy-ui.yml]
+
+concurrency: deploy-omechhrm-ui
+
+jobs:
+  deploy-ui:
+    runs-on: ubuntu-latest
+    env:
+      UI_REPO: Kartik-swe/omech-hrm-aistudio
+      UI_DIR: /opt/omechhrm/ui
+      SHA_FILE: /opt/omechhrm/ui-deployed-sha.txt
+      APP_URL: https://omechhrm.142.93.213.61.sslip.io
+    steps:
+      - name: SSH key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.DROPLET_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.DROPLET_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+          echo "SSH=ssh -i $HOME/.ssh/deploy_key ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}" >> "$GITHUB_ENV"
+
+      - name: Anything new on the UI repo?
+        id: check
+        run: |
+          latest=$(git ls-remote "https://github.com/$UI_REPO" refs/heads/main | cut -f1)
+          deployed=$($SSH "cat $SHA_FILE 2>/dev/null || true")
+          echo "UI main: $latest  deployed: ${deployed:-none}"
+          echo "sha=$latest" >> "$GITHUB_OUTPUT"
+          if [ "$latest" = "$deployed" ] && [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "Up to date, nothing to do."
+            echo "build=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.build == 'yes'
+        with:
+          repository: ${{ env.UI_REPO }}
+          ref: ${{ steps.check.outputs.sha }}
+          path: ui
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.build == 'yes'
+        with:
+          node-version: 22
+
+      - name: Build UI
+        if: steps.check.outputs.build == 'yes'
+        working-directory: ui
+        run: |
+          # The browser needs the svc's SEC_KEY; read it from the droplet's .env (never printed)
+          sec_key=$($SSH "grep -m1 '^SEC_KEY=' /opt/omechhrm/.env | cut -d= -f2-")
+          [ -n "$sec_key" ] || { echo "SEC_KEY not found in /opt/omechhrm/.env"; exit 1; }
+          echo "::add-mask::$sec_key"
+          npm install --no-audit --no-fund
+          VITE_API_BASE="$APP_URL" VITE_SEC_KEY="$sec_key" npx vite build
+          test -f dist/index.html
+          tar -czf ../ui-dist.tar.gz -C dist .
+
+      - name: Copy to the droplet
+        if: steps.check.outputs.build == 'yes'
+        run: |
+          scp -i ~/.ssh/deploy_key ui-dist.tar.gz ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}:/opt/omechhrm/
+          # New hashed assets go in first, index.html last (atomic rename), then old files are removed.
+          # Files only: the folder itself stays, because it is bind-mounted into the svc container.
+          $SSH "
+            set -e
+            rm -rf /opt/omechhrm/ui-new && mkdir -p /opt/omechhrm/ui-new $UI_DIR
+            tar -xzf /opt/omechhrm/ui-dist.tar.gz -C /opt/omechhrm/ui-new
+            chmod -R a+rX /opt/omechhrm/ui-new
+            cd /opt/omechhrm/ui-new
+            find . -type d -exec mkdir -p $UI_DIR/{} \;
+            find . -type f ! -path ./index.html -exec cp -p {} $UI_DIR/{} \;
+            cp -p index.html $UI_DIR/.index.html.new && mv -f $UI_DIR/.index.html.new $UI_DIR/index.html
+            cd $UI_DIR
+            find . -type f | while read -r f; do [ -e \"/opt/omechhrm/ui-new/\$f\" ] || rm -f \"\$f\"; done
+            find . -mindepth 1 -type d -empty -delete
+            rm -rf /opt/omechhrm/ui-new /opt/omechhrm/ui-dist.tar.gz
+          "
+
+      - name: Check the site
+        if: steps.check.outputs.build == 'yes'
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS "$APP_URL/" | grep -q 'id="root"'; then
+              echo "UI is live: $APP_URL/"
+              $SSH "echo ${{ steps.check.outputs.sha }} > $SHA_FILE"
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "UI not served at $APP_URL/ (the svc must be deployed with the /opt/omechhrm/ui mount)."
+          exit 1

@@ -35,7 +35,7 @@ jobs:
       - name: Copy image, compose file and DB scripts
         run: |
           SSH="ssh -i ~/.ssh/deploy_key ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}"
-          $SSH "mkdir -p $APP_DIR/deploy $APP_DIR/db"
+          $SSH "mkdir -p $APP_DIR/deploy $APP_DIR/db /opt/omechhrm/ui"
           scp -i ~/.ssh/deploy_key omechhrm-svc.tar.gz ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}:$APP_DIR/
           scp -i ~/.ssh/deploy_key -r deploy/* ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}:$APP_DIR/deploy/
           scp -i ~/.ssh/deploy_key -r db/* ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}:$APP_DIR/db/
