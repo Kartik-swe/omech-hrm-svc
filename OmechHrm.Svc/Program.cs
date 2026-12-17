@@ -50,6 +50,17 @@ if (app.Environment.IsDevelopment() || app.Configuration["AppSettings:EnableSwag
     app.UseSwaggerUI(o => o.DocumentTitle = "Omech HRM SVC");
 }
 
+// Web UI (React build from Kartik-swe/omech-hrm-aistudio), deployed by the "Deploy UI" workflow into
+// /opt/omechhrm/ui on the droplet, mounted here as wwwroot. Hashed /assets files are cached for a year.
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        if (ctx.Context.Request.Path.StartsWithSegments("/assets"))
+            ctx.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+    }
+});
+
 app.UseCors("AllowUi");
 app.UseAuthentication();                                        // always before UseAuthorization
 app.UseAuthorization();
@@ -57,5 +68,19 @@ app.MapControllers();
 
 // Health check for Docker / deploy (no DB call, no login)
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous().ExcludeFromDescription();
+
+// Any other path (except /api and /swagger) gets the UI's index.html, so React Router deep links work.
+app.MapFallback(async ctx =>
+{
+    var index = app.Environment.WebRootFileProvider.GetFileInfo("index.html");
+    if (ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/swagger") || !index.Exists)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    ctx.Response.ContentType = "text/html; charset=utf-8";
+    ctx.Response.Headers.CacheControl = "no-cache";
+    await ctx.Response.SendFileAsync(index);
+}).AllowAnonymous();
 
 app.Run();

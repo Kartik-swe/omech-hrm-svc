@@ -22,6 +22,9 @@ services:
       # Small-server memory settings: workstation GC, heap capped at 192 MB (under the 256 MB container cap)
       DOTNET_gcServer: "0"
       DOTNET_GCHeapHardLimit: "0xC000000"
+    volumes:
+      # Web UI build, written by the "Deploy UI" workflow; served at / (API stays at /api)
+      - /opt/omechhrm/ui:/app/wwwroot:ro
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }

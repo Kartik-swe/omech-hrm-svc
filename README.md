@@ -16,7 +16,7 @@ OmechHrm.Svc/
   Utils/            CommonUtils (dd/MM/yyyy dates, log key)
 db/                 00_SETUP_DATABASE, 01-02 tables, 03 procedures, 04 seed, 05 user procedures, fixes/ (later changes: 06-07 attendance, muster roll, holidays)
 deploy/             docker-compose.yml, db-migrate.sh
-.github/workflows/  ci.yml, deploy.yml
+.github/workflows/  ci.yml, deploy.yml, deploy-ui.yml
 ```
 
 ## Contract
@@ -39,3 +39,10 @@ deploy/             docker-compose.yml, db-migrate.sh
 
 ## Run locally
 Set the variables above with `dotnet user-secrets` or environment variables, then `dotnet run` in `OmechHrm.Svc` and open `/swagger`.
+
+## Web UI
+The React UI lives in `Kartik-swe/omech-hrm-aistudio` (pushed by Google AI Studio). The **Deploy UI** workflow checks its
+`main` every 5 minutes, builds it (`VITE_API_BASE` = this site, `VITE_SEC_KEY` read from the droplet's `.env`) and copies the
+files to `/opt/omechhrm/ui`, which this container serves as `wwwroot`:
+- UI: https://omechhrm.142.93.213.61.sslip.io/
+- API: https://omechhrm.142.93.213.61.sslip.io/api/... (same site, so no CORS needed for the UI)
